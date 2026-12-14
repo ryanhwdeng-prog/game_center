@@ -12,5 +12,15 @@
             "approve": true,
             "matchCommandLine": true
         }
-    }
+    },
+    "java.project.referencedLibraries": [
+        "C:/Users/ryanh/AppData/Local/JavaFX/21.0.13.1/javafx-sdk-21.0.13.1/lib/*.jar"
+    ],
+    "java.configuration.runtimes": [
+        {
+            "name": "JavaSE-21",
+            "path": "C:/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot",
+            "default": true
+        }
+    ]
 }

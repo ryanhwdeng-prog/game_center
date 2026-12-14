@@ -6,6 +6,8 @@ const canvasWrap = document.querySelector('.canvas-wrap');
 const chessPanel = document.querySelector('#chessPanel');
 const notesView = document.querySelector('#notesView');
 const authView = document.querySelector('#authView');
+const bearDashControls = document.querySelector('#bearDashControls');
+const bearDashEditorTools = document.querySelector('#bearDashEditorTools');
 const title = document.querySelector('#gameTitle');
 const kicker = document.querySelector('#gameKicker');
 const hint = document.querySelector('#gameHint');
@@ -33,6 +35,27 @@ document.querySelector('#resetButton').addEventListener('click', () => { if (act
 document.querySelector('#undoButton').addEventListener('click', () => {
   if (activeGame && typeof activeGame.undo === 'function') activeGame.undo();
 });
+document.querySelectorAll('[data-bear-mode]').forEach(button => button.addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.setMode(button.dataset.bearMode);
+}));
+document.querySelectorAll('[data-bear-level]').forEach(button => button.addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.selectCampaignLevel(Number(button.dataset.bearLevel));
+}));
+document.querySelectorAll('[data-bear-tool]').forEach(button => button.addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.selectTool(button.dataset.bearTool);
+}));
+document.querySelector('#bearDashClear').addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.clearLevel();
+});
+document.querySelector('#bearDashSave').addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.saveLevel();
+});
+document.querySelector('#bearDashPlay').addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.setMode('run');
+});
+document.querySelector('#bearDashNext').addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.selectCampaignLevel(activeGame.selectedCampaignLevel + 1);
+});
 window.addEventListener('keydown', event => {
   keys[event.key.toLowerCase()] = true;
   if (event.key === 'Escape' && activeGame) showMenu();
@@ -55,11 +78,11 @@ function locate(event) { const rect = canvas.getBoundingClientRect(); pointer.x 
 canvas.addEventListener('pointermove', locate);
 canvas.addEventListener('pointerdown', event => { locate(event); pointer.down = true; if (activeGame && activeGame.pointerDown) activeGame.pointerDown(); });
 window.addEventListener('pointerup', () => { pointer.down = false; if (activeGame && activeGame.pointerUp) activeGame.pointerUp(); });
-function showMenu() { cancelAnimationFrame(raf); if (activeGame && typeof activeGame.dispose === 'function') activeGame.dispose(); activeGame = null; chessPanel.classList.add('hidden'); canvasWrap.classList.remove('hidden'); gameView.classList.add('hidden'); notesView.classList.add('hidden'); menuView.classList.remove('hidden'); document.querySelector('#statusText').textContent = 'ARCADE ONLINE'; }
+function showMenu() { cancelAnimationFrame(raf); if (activeGame && typeof activeGame.dispose === 'function') activeGame.dispose(); activeGame = null; bearDashControls.classList.add('hidden'); bearDashEditorTools.classList.add('hidden'); chessPanel.classList.add('hidden'); canvasWrap.classList.remove('hidden'); gameView.classList.add('hidden'); notesView.classList.add('hidden'); menuView.classList.remove('hidden'); document.querySelector('#statusText').textContent = 'ARCADE ONLINE'; }
 function startGame(name) {
   if (name === 'notes') {
     if (activeGame && typeof activeGame.dispose === 'function') activeGame.dispose();
-    cancelAnimationFrame(raf); activeGame = null; menuView.classList.add('hidden'); gameView.classList.add('hidden'); notesView.classList.remove('hidden');
+    cancelAnimationFrame(raf); activeGame = null; bearDashControls.classList.add('hidden'); bearDashEditorTools.classList.add('hidden'); menuView.classList.add('hidden'); gameView.classList.add('hidden'); notesView.classList.remove('hidden');
     document.querySelector('#statusText').textContent = 'NOTES OPEN'; if (!notesApp) notesApp = new NotesApp(); notesApp.open(); return;
   }
   cancelAnimationFrame(raf);
@@ -67,7 +90,7 @@ function startGame(name) {
   const selected = games[name];
   if (!selected) return;
   document.querySelector('#undoButton').classList.toggle('hidden', selected.mode !== 'chess');
-  activeGame = new selected.game(); menuView.classList.add('hidden'); notesView.classList.add('hidden'); gameView.classList.remove('hidden');
+  activeGame = new selected.game(); bearDashControls.classList.toggle('hidden', name !== 'beardash'); bearDashEditorTools.classList.add('hidden'); menuView.classList.add('hidden'); notesView.classList.add('hidden'); gameView.classList.remove('hidden');
   title.textContent = selected.title; kicker.textContent = selected.kicker; document.querySelector('#statusText').textContent = 'PLAYING';
   hint.textContent = selected.hint; hint.classList.remove('fade'); setTimeout(() => hint.classList.add('fade'), 3500);
   if (selected.mode === 'chess') {
@@ -2314,8 +2337,369 @@ class WordSearchGame {
   }
 }
 
+class BearDashGame {
+  constructor() {
+    this.image = new Image();
+    this.image.src = 'bear/bear-cursor.png';
+    this.cellSize = 40;
+    this.gridLeft = 80;
+    this.gridTop = 240;
+    this.gridColumns = 21;
+    this.gridRows = 7;
+    this.groundY = 520;
+    this.selectedTool = 'spike';
+    this.mode = 'run';
+    this.message = 'Jump over the obstacles and collect berries.';
+    this.berries = 0;
+    this.campaignLevels = this.makeCampaignLevels();
+    this.unlockedCampaignLevel = this.loadCampaignProgress();
+    this.loadLevel();
+    this.selectedCampaignLevel = 1;
+    this.levelSource = 'campaign';
+    this.level = this.copyPieces(this.campaignLevels[0].pieces);
+    this.resetRun();
+    this.updateControls();
+  }
+  makeCampaignLevels() {
+    return [
+      {
+        name: 'Sunny Start',
+        pieces: [
+          ...[3, 6, 9, 13, 16, 19].map(col => ({ col, row: 0, type: 'spike' })),
+          { col: 11, row: 0, type: 'block' },
+          { col: 4, row: 2, type: 'berry' }, { col: 7, row: 3, type: 'berry' },
+          { col: 14, row: 2, type: 'berry' }, { col: 20, row: 2, type: 'berry' }
+        ]
+      },
+      {
+        name: 'Pinecone Pass',
+        pieces: [
+          ...[3, 7, 12, 16, 20].map(col => ({ col, row: 0, type: 'spike' })),
+          { col: 9, row: 0, type: 'block' }, { col: 18, row: 1, type: 'block' },
+          { col: 5, row: 2, type: 'berry' }, { col: 10, row: 3, type: 'berry' },
+          { col: 14, row: 2, type: 'berry' }, { col: 19, row: 3, type: 'berry' }
+        ]
+      },
+      {
+        name: 'Honey Hill',
+        pieces: [
+          ...[3, 7, 11, 15, 19].map(col => ({ col, row: 0, type: 'spike' })),
+          { col: 9, row: 0, type: 'block' }, { col: 17, row: 1, type: 'block' },
+          { col: 4, row: 3, type: 'berry' }, { col: 8, row: 2, type: 'berry' },
+          { col: 13, row: 3, type: 'berry' }, { col: 18, row: 2, type: 'berry' }
+        ]
+      }
+    ];
+  }
+  copyPieces(pieces) { return pieces.map(piece => ({ ...piece })); }
+  loadCampaignProgress() {
+    const saved = Number(localStorage.getItem('bear-dash-campaign-v1'));
+    return Number.isInteger(saved) ? clamp(saved, 1, this.campaignLevels.length) : 1;
+  }
+  defaultLevel() {
+    return [
+      ...[3, 6, 9, 13, 16, 19].map(col => ({ col, row: 0, type: 'spike' })),
+      { col: 11, row: 0, type: 'block' },
+      { col: 4, row: 2, type: 'berry' },
+      { col: 7, row: 3, type: 'berry' },
+      { col: 14, row: 2, type: 'berry' },
+      { col: 20, row: 2, type: 'berry' }
+    ];
+  }
+  loadLevel() {
+    const saved = localStorage.getItem('bear-dash-level-v1');
+    if (saved === null) {
+      this.customLevel = this.defaultLevel();
+      return;
+    }
+    try {
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed) || parsed.some(piece =>
+        !piece || !Number.isInteger(piece.col) || piece.col < 0 || piece.col >= this.gridColumns ||
+        !Number.isInteger(piece.row) || piece.row < 0 || piece.row >= this.gridRows ||
+        !['spike', 'block', 'berry'].includes(piece.type)
+      )) throw new Error('Invalid level data');
+      this.customLevel = parsed;
+    } catch (error) {
+      this.customLevel = this.defaultLevel();
+      this.message = 'Saved level could not be read; loaded the starter course instead.';
+    }
+  }
+  resetRun() {
+    this.distance = 0;
+    this.jumpHeight = 0;
+    this.jumpVelocity = 0;
+    this.berries = 0;
+    this.over = false;
+    this.won = false;
+    this.runTime = 0;
+    this.collected = new Set();
+  }
+  reset() {
+    this.resetRun();
+    if (this.mode === 'run') this.message = 'Ready! Tap, click, or press SPACE to jump.';
+  }
+  setMode(mode) {
+    if (mode !== 'run' && mode !== 'build') return;
+    if (mode === 'build') {
+      this.level = this.copyPieces(this.customLevel);
+      this.levelSource = 'custom';
+    } else if (this.mode === 'build') {
+      this.customLevel = this.copyPieces(this.level);
+      this.levelSource = 'custom';
+    }
+    this.mode = mode;
+    this.resetRun();
+    this.message = mode === 'build'
+      ? 'Place pieces on the grid to make your own course.'
+      : 'Jump over the obstacles and collect berries.';
+    this.updateControls();
+  }
+  selectTool(tool) {
+    if (!['spike', 'block', 'berry', 'erase'].includes(tool)) return;
+    this.selectedTool = tool;
+    document.querySelectorAll('[data-bear-tool]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.bearTool === tool));
+    });
+  }
+  updateControls() {
+    bearDashEditorTools.classList.toggle('hidden', this.mode !== 'build');
+    document.querySelector('#bearDashCampaign').classList.toggle('hidden', this.mode !== 'run');
+    document.querySelectorAll('[data-bear-mode]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.bearMode === this.mode));
+    });
+    document.querySelectorAll('[data-bear-level]').forEach(button => {
+      const level = Number(button.dataset.bearLevel);
+      button.disabled = level > this.unlockedCampaignLevel;
+      button.setAttribute('aria-pressed', String(this.levelSource === 'campaign' && level === this.selectedCampaignLevel));
+    });
+    document.querySelector('#bearDashNext').classList.toggle('hidden', !this.won || this.levelSource !== 'campaign' || this.selectedCampaignLevel >= this.campaignLevels.length);
+    document.querySelector('#bearDashMessage').textContent = this.message;
+  }
+  selectCampaignLevel(level) {
+    if (!Number.isInteger(level) || level < 1 || level > this.unlockedCampaignLevel || level > this.campaignLevels.length) return;
+    this.mode = 'run';
+    this.levelSource = 'campaign';
+    this.selectedCampaignLevel = level;
+    this.level = this.copyPieces(this.campaignLevels[level - 1].pieces);
+    this.resetRun();
+    this.message = `Level ${String(level).padStart(2, '0')}: ${this.campaignLevels[level - 1].name}. Good luck!`;
+    this.updateControls();
+  }
+  clearLevel() {
+    this.level = [];
+    this.resetRun();
+    this.saveLevel();
+    this.message = 'Empty level! Choose a piece and click the grid to start building.';
+    this.updateControls();
+  }
+  saveLevel() {
+    this.customLevel = this.copyPieces(this.level);
+    try {
+      localStorage.setItem('bear-dash-level-v1', JSON.stringify(this.level));
+      this.message = 'Level saved in this browser.';
+    } catch (error) {
+      this.message = 'Could not save your level in this browser.';
+    }
+    this.updateControls();
+  }
+  pointerDown() {
+    if (this.mode === 'build') {
+      const col = Math.floor((pointer.x - this.gridLeft) / this.cellSize);
+      const visualRow = Math.floor((pointer.y - this.gridTop) / this.cellSize);
+      if (col < 0 || col >= this.gridColumns || visualRow < 0 || visualRow >= this.gridRows) return;
+      const row = this.gridRows - 1 - visualRow;
+      const index = this.level.findIndex(piece => piece.col === col && piece.row === row);
+      if (this.selectedTool === 'erase') {
+        if (index !== -1) this.level.splice(index, 1);
+      } else if (index !== -1) {
+        if (this.level[index].type === this.selectedTool) this.level.splice(index, 1);
+        else this.level[index] = { col, row, type: this.selectedTool };
+      } else {
+        this.level.push({ col, row, type: this.selectedTool });
+      }
+      this.message = 'Click more squares to shape your course, then press PLAY MY LEVEL.';
+      this.saveLevel();
+      return;
+    }
+    if (this.over || this.won) {
+      this.resetRun();
+      this.message = 'Run it back! Tap, click, or press SPACE to jump.';
+      this.updateControls();
+      return;
+    }
+    if (this.jumpHeight <= 0) this.jumpVelocity = -760;
+  }
+  handleKey(event) {
+    if (event.code === 'Space' || event.key === 'ArrowUp' || event.key.toLowerCase() === 'w') {
+      event.preventDefault();
+      if (this.mode === 'run') this.pointerDown();
+      return true;
+    }
+    return false;
+  }
+  update(dt) {
+    if (this.mode !== 'run' || this.over || this.won) return;
+    this.runTime += dt;
+    this.distance += 310 * dt;
+    if (this.jumpHeight > 0 || this.jumpVelocity < 0) {
+      this.jumpVelocity += 1900 * dt;
+      this.jumpHeight += this.jumpVelocity * dt;
+      if (this.jumpHeight <= 0) {
+        this.jumpHeight = 0;
+        this.jumpVelocity = 0;
+      }
+    }
+    const bearWorldX = this.distance + 260;
+    for (const piece of this.level) {
+      const pieceWorldX = (piece.col + 2) * 175;
+      const dx = pieceWorldX - bearWorldX;
+      if (piece.type === 'berry' && !this.collected.has(piece)) {
+        const berryY = this.groundY - (piece.row + 1) * this.cellSize - 18;
+        if (Math.abs(dx) < 38 && Math.abs(berryY - (this.groundY - 38 - this.jumpHeight)) < 66) {
+          this.collected.add(piece);
+          this.berries++;
+        }
+      }
+      if (piece.type === 'berry' || Math.abs(dx) > 36) continue;
+      const obstacleHeight = piece.type === 'spike' ? 45 : (piece.row + 1) * this.cellSize;
+      if (this.jumpHeight < obstacleHeight) {
+        this.over = true;
+        this.message = 'Whoops! Tap, click, or press SPACE to try again.';
+        this.updateControls();
+        return;
+      }
+    }
+    const levelDistance = (this.gridColumns + 3) * 175;
+    if (this.distance > levelDistance) {
+      this.won = true;
+      let progressSaved = true;
+      if (this.levelSource === 'campaign' && this.selectedCampaignLevel === this.unlockedCampaignLevel && this.unlockedCampaignLevel < this.campaignLevels.length) {
+        this.unlockedCampaignLevel++;
+        try {
+          localStorage.setItem('bear-dash-campaign-v1', String(this.unlockedCampaignLevel));
+        } catch (error) {
+          progressSaved = false;
+        }
+      }
+      const berryResult = `You found ${this.berries} ${this.berries === 1 ? 'berry' : 'berries'}.`;
+      this.message = !progressSaved
+        ? 'Level complete, but progress could not be saved in this browser.'
+        : this.levelSource === 'campaign' && this.selectedCampaignLevel === this.campaignLevels.length
+          ? `Trail complete! ${berryResult}`
+          : `Level complete! ${berryResult}`;
+      this.updateControls();
+    }
+  }
+  draw(c, time) {
+    const sky = c.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#9edcf0'); sky.addColorStop(1, '#e8f7e9');
+    c.fillStyle = sky; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#ffe27a'; c.beginPath(); c.arc(820, 142, 56, 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 6; i++) {
+      const cloudX = (i * 225 - this.distance * .13) % (W + 180);
+      this.drawCloud(c, cloudX < -100 ? cloudX + W + 180 : cloudX, 120 + (i % 3) * 48);
+    }
+    c.fillStyle = '#a4d39a'; c.beginPath(); c.moveTo(0, 425); c.quadraticCurveTo(180, 315, 380, 425); c.quadraticCurveTo(620, 320, 820, 425); c.quadraticCurveTo(925, 375, 1000, 415); c.lineTo(1000, H); c.lineTo(0, H); c.fill();
+    c.fillStyle = '#538b57'; c.fillRect(0, this.groundY, W, H - this.groundY);
+    c.fillStyle = '#8bc278'; c.fillRect(0, this.groundY, W, 14);
+    for (let i = 0; i < 26; i++) {
+      const x = (i * 57 - this.distance * 1.15) % (W + 40);
+      c.fillStyle = i % 2 ? '#6ca766' : '#a9d788';
+      c.fillRect(x < -20 ? x + W + 40 : x, this.groundY + 36 + i % 3 * 24, 5, 3);
+    }
+    if (this.mode === 'build') this.drawEditor(c, time);
+    else this.drawRun(c, time);
+  }
+  drawCloud(c, x, y) {
+    c.fillStyle = 'rgba(255,255,255,.8)';
+    c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.arc(x + 27, y - 10, 28, 0, Math.PI * 2); c.arc(x + 57, y, 20, 0, Math.PI * 2); c.fill();
+  }
+  drawBear(c, x, y, time, size = 68) {
+    c.save();
+    c.translate(x, y + Math.sin(time * 10) * 2);
+    c.fillStyle = 'rgba(31,65,41,.2)'; c.beginPath(); c.ellipse(0, size * .48, size * .38, 9, 0, 0, Math.PI * 2); c.fill();
+    if (this.image.complete && this.image.naturalWidth) {
+      c.drawImage(this.image, 0, 0, this.image.naturalWidth, this.image.naturalHeight, -size * .54, -size * .54, size * 1.08, size * 1.08);
+    } else {
+      c.font = `${size}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🐻', 0, 0);
+    }
+    c.restore();
+  }
+  drawRun(c, time) {
+    const bearX = 260;
+    for (const piece of this.level) {
+      if (piece.type === 'berry' && this.collected.has(piece)) continue;
+      const x = (piece.col + 2) * 175 - this.distance;
+      if (x < -60 || x > W + 60) continue;
+      if (piece.type === 'spike') {
+        c.fillStyle = '#a75d43'; c.beginPath(); c.moveTo(x - 24, this.groundY); c.lineTo(x, this.groundY - 53); c.lineTo(x + 24, this.groundY); c.closePath(); c.fill();
+        c.fillStyle = '#e69765'; c.beginPath(); c.moveTo(x - 9, this.groundY - 31); c.lineTo(x, this.groundY - 53); c.lineTo(x + 8, this.groundY - 31); c.fill();
+      } else if (piece.type === 'block') {
+        const height = (piece.row + 1) * this.cellSize;
+        roundedRect(c, x - 24, this.groundY - height, 48, height, 7, '#c7814f', '#895639');
+        c.strokeStyle = 'rgba(255,237,182,.42)'; c.lineWidth = 3; c.beginPath(); c.moveTo(x - 15, this.groundY - height + 12); c.lineTo(x + 15, this.groundY - height + 12); c.stroke();
+      } else {
+        const y = this.groundY - (piece.row + 1) * this.cellSize - 18;
+        c.fillStyle = '#75aa4e'; c.beginPath(); c.ellipse(x - 4, y - 11, 6, 3, -.5, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#e34d71'; c.beginPath(); c.arc(x, y, 12, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#fff0b0'; c.beginPath(); c.arc(x - 3, y - 3, 3, 0, Math.PI * 2); c.fill();
+      }
+    }
+    const jumpY = this.groundY - 44 - this.jumpHeight;
+    this.drawBear(c, bearX, jumpY, time);
+    c.fillStyle = '#294f3e'; c.font = '700 17px Space Grotesk'; c.textAlign = 'left'; c.fillText('BEAR DASH', 30, 48);
+    c.fillStyle = '#fff'; c.font = '500 13px DM Mono';
+    const levelLabel = this.levelSource === 'campaign'
+      ? `LEVEL ${String(this.selectedCampaignLevel).padStart(2, '0')} · ${this.campaignLevels[this.selectedCampaignLevel - 1].name.toUpperCase()}`
+      : 'YOUR CUSTOM COURSE';
+    c.fillText(levelLabel, 31, 73);
+    c.fillText(`BERRIES ${this.berries} / ${this.level.filter(piece => piece.type === 'berry').length}`, 31, 96);
+    const maxDistance = (this.gridColumns + 3) * 175;
+    roundedRect(c, 690, 28, 275, 16, 8, 'rgba(255,255,255,.65)');
+    roundedRect(c, 690, 28, 275 * clamp(this.distance / maxDistance, 0, 1), 16, 8, '#5d9c69');
+    if (this.over || this.won) {
+      c.fillStyle = 'rgba(31,61,45,.58)'; c.fillRect(0, 0, W, H);
+      roundedRect(c, 295, 226, 410, 225, 22, this.won ? '#fbf2ce' : '#fff8eb', '#fff');
+      c.textAlign = 'center'; c.fillStyle = '#315f42'; c.font = '700 43px Space Grotesk'; c.fillText(this.won ? 'YOU DID IT!' : 'OH, BEAR!', W / 2, 302);
+      c.fillStyle = '#596f5a'; c.font = '500 17px Space Grotesk'; c.fillText(this.won ? `Berries collected: ${this.berries}` : 'Tap, click, or press SPACE to try again', W / 2, 348);
+      c.font = '500 12px DM Mono'; c.fillText(this.won ? 'BUILD ANOTHER LEVEL OR RUN IT AGAIN' : 'YOU CAN DO IT!', W / 2, 395);
+    }
+    c.fillStyle = 'rgba(32,71,48,.85)'; c.textAlign = 'right'; c.font = '500 12px DM Mono'; c.fillText('[SPACE] JUMP  •  [R] RESTART', W - 25, H - 19);
+  }
+  drawEditor(c, time) {
+    c.fillStyle = '#294f3e'; c.font = '700 25px Space Grotesk'; c.textAlign = 'left'; c.fillText('BUILD YOUR BEAR COURSE', 80, 57);
+    c.fillStyle = '#59735c'; c.font = '13px DM Mono'; c.fillText('PICK A TOOL BELOW, THEN CLICK A SQUARE', 82, 83);
+    c.fillStyle = 'rgba(255,255,255,.34)'; c.fillRect(this.gridLeft, this.gridTop, this.gridColumns * this.cellSize, this.gridRows * this.cellSize);
+    for (let col = 0; col <= this.gridColumns; col++) {
+      c.strokeStyle = 'rgba(53,91,62,.24)'; c.lineWidth = 1; c.beginPath(); c.moveTo(this.gridLeft + col * this.cellSize, this.gridTop); c.lineTo(this.gridLeft + col * this.cellSize, this.gridTop + this.gridRows * this.cellSize); c.stroke();
+    }
+    for (let row = 0; row <= this.gridRows; row++) {
+      c.beginPath(); c.moveTo(this.gridLeft, this.gridTop + row * this.cellSize); c.lineTo(this.gridLeft + this.gridColumns * this.cellSize, this.gridTop + row * this.cellSize); c.stroke();
+    }
+    this.level.forEach(piece => {
+      const visualRow = this.gridRows - 1 - piece.row;
+      const x = this.gridLeft + piece.col * this.cellSize + this.cellSize / 2;
+      const y = this.gridTop + visualRow * this.cellSize + this.cellSize / 2;
+      if (piece.type === 'spike') {
+        c.fillStyle = '#a75d43'; c.beginPath(); c.moveTo(x - 15, y + 15); c.lineTo(x, y - 15); c.lineTo(x + 15, y + 15); c.closePath(); c.fill();
+      } else if (piece.type === 'block') {
+        roundedRect(c, x - 15, y - 15, 30, 30, 5, '#c7814f', '#895639');
+      } else {
+        c.fillStyle = '#e34d71'; c.beginPath(); c.arc(x, y, 11, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#fff0b0'; c.beginPath(); c.arc(x - 3, y - 3, 3, 0, Math.PI * 2); c.fill();
+      }
+    });
+    this.drawBear(c, 43, 493, time, 42);
+    c.fillStyle = '#294f3e'; c.font = '500 11px DM Mono'; c.textAlign = 'left'; c.fillText('START', 22, 548);
+    c.textAlign = 'right'; c.fillText('FINISH →', 975, 548);
+    c.fillStyle = 'rgba(32,71,48,.85)'; c.textAlign = 'right'; c.font = '500 12px DM Mono'; c.fillText('EMPTY LEVEL? ADD A SPIKE OR BERRY TO BEGIN', W - 25, H - 19);
+  }
+}
+
 const games = {
   bear: { game: BearGame, title: 'Cursor Bear', kicker: 'A WEATHER SURVIVAL GAME', hint: 'MOVE WITH THE CURSOR • WASD WIND' },
+  beardash: { game: BearDashGame, title: 'Bear Dash', kicker: 'A BEAR-SIZED RHYTHM RUNNER', hint: 'CLICK, TAP, OR PRESS SPACE TO JUMP • BUILD A LEVEL OF YOUR OWN' },
   cat: { game: CatGame, title: 'Stretchy Cat Rap', kicker: 'A SPRINGY MUSIC TOY', hint: 'DRAG EITHER END OF THE CAT' },
   balloon: { game: PopBalloonGame, title: 'Pop the Balloon', kicker: 'A TAP-TO-POP ARCADE GAME', hint: 'TAP THE BALLOON TO POP IT' },
   guess: { game: GuessPasswordGame, title: 'Guess My Password', kicker: 'A SECRET CODE PUZZLE', hint: 'ENTER THE PASSWORD TO UNLOCK THE UPDATE FORM' },
