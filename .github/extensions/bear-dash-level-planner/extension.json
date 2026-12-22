@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "bear-dash-level-planner",
+      "displayName": "Bear Dash Level Planner",
+      "description": "Create, inspect, and edit a custom Bear Dash course on a 21-by-7 grid.",
+      "actions": [
+        {
+          "name": "get_level",
+          "description": "Returns the saved Bear Dash course for this workspace."
+        },
+        {
+          "name": "place_piece",
+          "description": "Places a spike, block, or berry at a grid position.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "col": { "type": "integer", "minimum": 0, "maximum": 20 },
+              "row": { "type": "integer", "minimum": 0, "maximum": 6 },
+              "type": { "type": "string", "enum": ["spike", "block", "berry"] }
+            },
+            "required": ["col", "row", "type"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "erase_piece",
+          "description": "Removes the piece at a grid position.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "col": { "type": "integer", "minimum": 0, "maximum": 20 },
+              "row": { "type": "integer", "minimum": 0, "maximum": 6 }
+            },
+            "required": ["col", "row"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "clear_level",
+          "description": "Clears the saved Bear Dash course."
+        }
+      ]
+    }
+  ]
+}

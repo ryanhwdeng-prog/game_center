@@ -50,6 +50,7 @@
       <div class="canvas-wrap"><canvas id="gameCanvas" width="1000" height="700"></canvas><div id="gameHint" class="canvas-hint"></div></div>
       <section id="bearDashControls" class="bear-dash-controls hidden" aria-label="Bear Dash level builder">
         <div class="bear-dash-mode-row"><div><p class="eyebrow">YOUR LITTLE BEAR ADVENTURE</p><p id="bearDashMessage" class="bear-dash-message" aria-live="polite">Jump over the obstacles and collect berries.</p></div><div class="bear-dash-actions"><button type="button" data-bear-mode="run" aria-pressed="true">RUN</button><button type="button" data-bear-mode="build" aria-pressed="false">BUILD A LEVEL</button></div></div>
+        <label class="bear-dash-speed-control" for="bearDashSpeed"><span>BEAR SPEED <output id="bearDashSpeedValue" for="bearDashSpeed">1.0×</output></span><input id="bearDashSpeed" type="range" min="0.6" max="1.5" step="0.1" value="1" aria-label="Bear running speed"><span class="bear-dash-speed-ends"><span>SLOW</span><span>ZOOM!</span></span></label>
         <div id="bearDashCampaign" class="bear-dash-campaign" aria-label="Bear Dash campaign levels">
           <p class="bear-dash-campaign-title">THE BEAR TRAIL <span>FINISH A LEVEL TO UNLOCK THE NEXT</span></p>
           <div class="bear-dash-level-list">

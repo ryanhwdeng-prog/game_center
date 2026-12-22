@@ -38,6 +38,9 @@ document.querySelector('#undoButton').addEventListener('click', () => {
 document.querySelectorAll('[data-bear-mode]').forEach(button => button.addEventListener('click', () => {
   if (activeGame instanceof BearDashGame) activeGame.setMode(button.dataset.bearMode);
 }));
+document.querySelector('#bearDashSpeed').addEventListener('input', event => {
+  if (activeGame instanceof BearDashGame) activeGame.setSpeed(Number(event.currentTarget.value));
+});
 document.querySelectorAll('[data-bear-level]').forEach(button => button.addEventListener('click', () => {
   if (activeGame instanceof BearDashGame) activeGame.selectCampaignLevel(Number(button.dataset.bearLevel));
 }));
@@ -2351,6 +2354,7 @@ class BearDashGame {
     this.mode = 'run';
     this.message = 'Jump over the obstacles and collect berries.';
     this.berries = 0;
+    this.speedMultiplier = this.loadSpeed();
     this.campaignLevels = this.makeCampaignLevels();
     this.unlockedCampaignLevel = this.loadCampaignProgress();
     this.loadLevel();
@@ -2396,6 +2400,23 @@ class BearDashGame {
     const saved = Number(localStorage.getItem('bear-dash-campaign-v1'));
     return Number.isInteger(saved) ? clamp(saved, 1, this.campaignLevels.length) : 1;
   }
+  loadSpeed() {
+    const saved = localStorage.getItem('bear-dash-speed-v1');
+    const multiplier = Number(saved);
+    return saved !== null && Number.isFinite(multiplier) ? clamp(multiplier, 0.6, 1.5) : 1;
+  }
+  setSpeed(multiplier) {
+    if (!Number.isFinite(multiplier)) return;
+    this.speedMultiplier = clamp(multiplier, 0.6, 1.5);
+    document.querySelector('#bearDashSpeedValue').value = `${this.speedMultiplier.toFixed(1)}×`;
+    document.querySelector('#bearDashSpeedValue').textContent = `${this.speedMultiplier.toFixed(1)}×`;
+    try {
+      localStorage.setItem('bear-dash-speed-v1', String(this.speedMultiplier));
+    } catch (error) {
+      this.message = 'Speed changed, but could not be saved in this browser.';
+      this.updateControls();
+    }
+  }
   defaultLevel() {
     return [
       ...[3, 6, 9, 13, 16, 19].map(col => ({ col, row: 0, type: 'spike' })),
@@ -2429,6 +2450,7 @@ class BearDashGame {
     this.distance = 0;
     this.jumpHeight = 0;
     this.jumpVelocity = 0;
+    this.ducking = false;
     this.berries = 0;
     this.over = false;
     this.won = false;
@@ -2465,6 +2487,9 @@ class BearDashGame {
   updateControls() {
     bearDashEditorTools.classList.toggle('hidden', this.mode !== 'build');
     document.querySelector('#bearDashCampaign').classList.toggle('hidden', this.mode !== 'run');
+    document.querySelector('#bearDashSpeed').value = String(this.speedMultiplier);
+    document.querySelector('#bearDashSpeedValue').value = `${this.speedMultiplier.toFixed(1)}×`;
+    document.querySelector('#bearDashSpeedValue').textContent = `${this.speedMultiplier.toFixed(1)}×`;
     document.querySelectorAll('[data-bear-mode]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.bearMode === this.mode));
     });
@@ -2528,7 +2553,7 @@ class BearDashGame {
       this.updateControls();
       return;
     }
-    if (this.jumpHeight <= 0) this.jumpVelocity = -760;
+    if (this.jumpHeight <= 0) this.jumpVelocity = 760;
   }
   handleKey(event) {
     if (event.code === 'Space' || event.key === 'ArrowUp' || event.key.toLowerCase() === 'w') {
@@ -2536,14 +2561,19 @@ class BearDashGame {
       if (this.mode === 'run') this.pointerDown();
       return true;
     }
+    if (event.key === 'ArrowDown' || event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      return true;
+    }
     return false;
   }
   update(dt) {
+    this.ducking = this.mode === 'run' && !this.over && !this.won && Boolean(keys.arrowdown || keys.s);
     if (this.mode !== 'run' || this.over || this.won) return;
     this.runTime += dt;
-    this.distance += 310 * dt;
-    if (this.jumpHeight > 0 || this.jumpVelocity < 0) {
-      this.jumpVelocity += 1900 * dt;
+    this.distance += 310 * this.speedMultiplier * dt;
+    if (this.jumpHeight > 0 || this.jumpVelocity > 0) {
+      this.jumpVelocity -= 1900 * dt;
       this.jumpHeight += this.jumpVelocity * dt;
       if (this.jumpHeight <= 0) {
         this.jumpHeight = 0;
@@ -2615,13 +2645,15 @@ class BearDashGame {
     c.fillStyle = 'rgba(255,255,255,.8)';
     c.beginPath(); c.arc(x, y, 22, 0, Math.PI * 2); c.arc(x + 27, y - 10, 28, 0, Math.PI * 2); c.arc(x + 57, y, 20, 0, Math.PI * 2); c.fill();
   }
-  drawBear(c, x, y, time, size = 68) {
+  drawBear(c, x, y, time, size = 68, ducking = false) {
     c.save();
     c.translate(x, y + Math.sin(time * 10) * 2);
     c.fillStyle = 'rgba(31,65,41,.2)'; c.beginPath(); c.ellipse(0, size * .48, size * .38, 9, 0, 0, Math.PI * 2); c.fill();
     if (this.image.complete && this.image.naturalWidth) {
-      c.drawImage(this.image, 0, 0, this.image.naturalWidth, this.image.naturalHeight, -size * .54, -size * .54, size * 1.08, size * 1.08);
+      const height = size * (ducking ? .78 : 1.08);
+      c.drawImage(this.image, 0, 0, this.image.naturalWidth, this.image.naturalHeight, -size * .54, ducking ? -size * .4 : -size * .54, size * 1.08, height);
     } else {
+      if (ducking) c.scale(1, .78);
       c.font = `${size}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🐻', 0, 0);
     }
     c.restore();
@@ -2646,8 +2678,8 @@ class BearDashGame {
         c.fillStyle = '#fff0b0'; c.beginPath(); c.arc(x - 3, y - 3, 3, 0, Math.PI * 2); c.fill();
       }
     }
-    const jumpY = this.groundY - 44 - this.jumpHeight;
-    this.drawBear(c, bearX, jumpY, time);
+    const jumpY = this.groundY - (this.ducking && this.jumpHeight === 0 ? 27 : 44) - this.jumpHeight;
+    this.drawBear(c, bearX, jumpY, time, 68, this.ducking && this.jumpHeight === 0);
     c.fillStyle = '#294f3e'; c.font = '700 17px Space Grotesk'; c.textAlign = 'left'; c.fillText('BEAR DASH', 30, 48);
     c.fillStyle = '#fff'; c.font = '500 13px DM Mono';
     const levelLabel = this.levelSource === 'campaign'
@@ -2665,7 +2697,7 @@ class BearDashGame {
       c.fillStyle = '#596f5a'; c.font = '500 17px Space Grotesk'; c.fillText(this.won ? `Berries collected: ${this.berries}` : 'Tap, click, or press SPACE to try again', W / 2, 348);
       c.font = '500 12px DM Mono'; c.fillText(this.won ? 'BUILD ANOTHER LEVEL OR RUN IT AGAIN' : 'YOU CAN DO IT!', W / 2, 395);
     }
-    c.fillStyle = 'rgba(32,71,48,.85)'; c.textAlign = 'right'; c.font = '500 12px DM Mono'; c.fillText('[SPACE] JUMP  •  [R] RESTART', W - 25, H - 19);
+    c.fillStyle = 'rgba(32,71,48,.85)'; c.textAlign = 'right'; c.font = '500 12px DM Mono'; c.fillText('[SPACE/↑] JUMP  •  HOLD [↓] DUCK  •  [R] RESET', W - 25, H - 19);
   }
   drawEditor(c, time) {
     c.fillStyle = '#294f3e'; c.font = '700 25px Space Grotesk'; c.textAlign = 'left'; c.fillText('BUILD YOUR BEAR COURSE', 80, 57);
@@ -2699,7 +2731,7 @@ class BearDashGame {
 
 const games = {
   bear: { game: BearGame, title: 'Cursor Bear', kicker: 'A WEATHER SURVIVAL GAME', hint: 'MOVE WITH THE CURSOR • WASD WIND' },
-  beardash: { game: BearDashGame, title: 'Bear Dash', kicker: 'A BEAR-SIZED RHYTHM RUNNER', hint: 'CLICK, TAP, OR PRESS SPACE TO JUMP • BUILD A LEVEL OF YOUR OWN' },
+  beardash: { game: BearDashGame, title: 'Bear Dash', kicker: 'A BEAR-SIZED RHYTHM RUNNER', hint: 'SPACE / ↑ JUMP • HOLD ↓ TO DUCK • BUILD A LEVEL OF YOUR OWN' },
   cat: { game: CatGame, title: 'Stretchy Cat Rap', kicker: 'A SPRINGY MUSIC TOY', hint: 'DRAG EITHER END OF THE CAT' },
   balloon: { game: PopBalloonGame, title: 'Pop the Balloon', kicker: 'A TAP-TO-POP ARCADE GAME', hint: 'TAP THE BALLOON TO POP IT' },
   guess: { game: GuessPasswordGame, title: 'Guess My Password', kicker: 'A SECRET CODE PUZZLE', hint: 'ENTER THE PASSWORD TO UNLOCK THE UPDATE FORM' },
