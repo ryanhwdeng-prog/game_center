@@ -41,6 +41,10 @@
         {
           "name": "clear_level",
           "description": "Clears the saved Bear Dash course."
+        },
+        {
+          "name": "save_to_game_center",
+          "description": "Saves the planned course as bear-dash-level.json in the Game Center workspace."
         }
       ]
     }

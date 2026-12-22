@@ -55,6 +55,7 @@ const html = `<!doctype html>
     <div class="actions">
       <button type="button" id="clear">Clear level</button>
       <button type="button" id="copy">Copy pieces JSON</button>
+      <button type="button" id="publish">Save to Game Center</button>
     </div>
     <p id="status" class="status" role="status" aria-live="polite">Loading saved course...</p>
     <div id="grid" class="grid" role="grid" aria-label="Bear Dash level, 21 columns by 7 rows"></div>
@@ -143,6 +144,15 @@ const html = `<!doctype html>
         statusElement.textContent = "Pieces JSON copied to the clipboard.";
       } catch (error) {
         statusElement.textContent = "Clipboard access failed. The JSON is shown below for manual copying.";
+      }
+    });
+
+    document.getElementById("publish").addEventListener("click", async function() {
+      try {
+        await request("/api/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        statusElement.textContent = "Saved to Game Center. In Bear Dash, choose Build a Level, then Load Planner Level.";
+      } catch (error) {
+        statusElement.textContent = error.message;
       }
     });
 
@@ -276,7 +286,31 @@ export function createPlannerActions() {
       return saveLevel(workingDirectory, pieces);
     },
     clear_level: async ({ workingDirectory }) => saveLevel(workingDirectory, []),
+    save_to_game_center: async ({ workingDirectory }) => publishToGameCenter(workingDirectory),
   };
+}
+
+async function publishToGameCenter(workingDirectory) {
+  const level = await loadLevel(workingDirectory);
+  const directory = typeof workingDirectory === "string" && workingDirectory.length > 0
+    ? resolve(workingDirectory)
+    : process.cwd();
+  const target = join(directory, "bear-dash-level.json");
+  const temporary = join(directory, ".bear-dash-level." + randomUUID() + ".tmp");
+  try {
+    await writeFile(temporary, JSON.stringify(level.pieces, null, 2), { flag: "wx" });
+    await rename(temporary, target);
+  } catch {
+    try {
+      await unlink(temporary);
+    } catch (cleanupError) {
+      if (cleanupError.code !== "ENOENT") {
+        throw new CanvasError("storage_error", "Could not clean up the temporary Game Center level.");
+      }
+    }
+    throw new CanvasError("storage_error", "Could not save the level to Game Center.");
+  }
+  return { saved: true, file: "bear-dash-level.json", pieces: level.pieces };
 }
 
 function respond(response, status, value, contentType = "application/json; charset=utf-8") {
@@ -325,6 +359,10 @@ async function route(request, response, entry) {
   if (request.method === "POST" && pathname === "/api/clear") {
     await readJson(request);
     return respond(response, 200, await saveLevel(entry.workingDirectory, []));
+  }
+  if (request.method === "POST" && pathname === "/api/publish") {
+    await readJson(request);
+    return respond(response, 200, await publishToGameCenter(entry.workingDirectory));
   }
   return respond(response, 404, { message: "Page not found." });
 }

@@ -53,6 +53,9 @@ document.querySelector('#bearDashClear').addEventListener('click', () => {
 document.querySelector('#bearDashSave').addEventListener('click', () => {
   if (activeGame instanceof BearDashGame) activeGame.saveLevel();
 });
+document.querySelector('#bearDashLoadPlanner').addEventListener('click', () => {
+  if (activeGame instanceof BearDashGame) activeGame.loadPlannerLevel();
+});
 document.querySelector('#bearDashPlay').addEventListener('click', () => {
   if (activeGame instanceof BearDashGame) activeGame.setMode('run');
 });
@@ -2435,16 +2438,19 @@ class BearDashGame {
     }
     try {
       const parsed = JSON.parse(saved);
-      if (!Array.isArray(parsed) || parsed.some(piece =>
-        !piece || !Number.isInteger(piece.col) || piece.col < 0 || piece.col >= this.gridColumns ||
-        !Number.isInteger(piece.row) || piece.row < 0 || piece.row >= this.gridRows ||
-        !['spike', 'block', 'berry'].includes(piece.type)
-      )) throw new Error('Invalid level data');
+      if (!this.isValidLevel(parsed)) throw new Error('Invalid level data');
       this.customLevel = parsed;
     } catch (error) {
       this.customLevel = this.defaultLevel();
       this.message = 'Saved level could not be read; loaded the starter course instead.';
     }
+  }
+  isValidLevel(pieces) {
+    return Array.isArray(pieces) && !pieces.some(piece =>
+      !piece || !Number.isInteger(piece.col) || piece.col < 0 || piece.col >= this.gridColumns ||
+      !Number.isInteger(piece.row) || piece.row < 0 || piece.row >= this.gridRows ||
+      !['spike', 'block', 'berry'].includes(piece.type)
+    );
   }
   resetRun() {
     this.distance = 0;
@@ -2525,6 +2531,26 @@ class BearDashGame {
       this.message = 'Level saved in this browser.';
     } catch (error) {
       this.message = 'Could not save your level in this browser.';
+    }
+    this.updateControls();
+  }
+  async loadPlannerLevel() {
+    try {
+      const response = await fetch('bear-dash-level.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Planner level is not available in Game Center yet.');
+      const pieces = await response.json();
+      if (!this.isValidLevel(pieces)) throw new Error('Planner level data is invalid.');
+      this.level = this.copyPieces(pieces);
+      this.customLevel = this.copyPieces(pieces);
+      this.levelSource = 'custom';
+      try {
+        localStorage.setItem('bear-dash-level-v1', JSON.stringify(pieces));
+        this.message = 'Planner level loaded and saved in this browser.';
+      } catch (error) {
+        this.message = 'Planner level loaded, but could not be saved in this browser.';
+      }
+    } catch (error) {
+      this.message = error.message || 'Could not load the planner level from Game Center.';
     }
     this.updateControls();
   }
